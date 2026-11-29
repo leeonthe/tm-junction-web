@@ -13,8 +13,10 @@ import type { Tab } from "../lib/route";
  *
  * `rows` is the gene's transcript count: the graph and the table keep the height they will
  * have again. `minHeight` is the height of the content being replaced, so the page does not
- * shrink under the reader's scroll position; the designer card adds or drops pair rows to
- * meet it, which leaves the graph and the table about where the reader clicked.
+ * shrink under the reader's scroll position. The designer never draws more than its usual
+ * five pair rows — a card padded out to a tall predecessor's height is a wall of grey — and
+ * drops rows only when the content it replaces is shorter; height left over stays below
+ * the table.
  */
 export default function ResultSkeleton({ tab, rows, note, minHeight, label }: {
   tab: Tab; rows: number;
@@ -29,14 +31,10 @@ export default function ResultSkeleton({ tab, rows, note, minHeight, label }: {
   const [shape, setShape] = useState({ pairs: DEFAULT_PAIRS, compact: false });
   useLayoutEffect(() => {
     const w = wrap.current;
-    const list = w?.querySelector<HTMLElement>(".pp-options");
-    const foot = w?.querySelector<HTMLElement>(".pp-foot");
-    if (!w || !list || !foot || !minHeight) return;
-    const over = w.offsetHeight - minHeight;                                   // taller than what it replaces
-    const spare = foot.offsetTop - (list.offsetTop + list.offsetHeight) - 14;  // room left inside the card
+    if (!w || !minHeight || !w.querySelector(".pp-options")) return;
+    const over = w.offsetHeight - minHeight;   // taller than what it replaces
     if (over > 3 * PAIR_PITCH) setShape({ pairs: DEFAULT_PAIRS, compact: true });
     else if (over > 1) setShape({ pairs: Math.max(MIN_PAIRS, DEFAULT_PAIRS - Math.ceil(over / PAIR_PITCH)), compact: false });
-    else if (spare >= PAIR_PITCH) setShape({ pairs: Math.min(MAX_PAIRS, DEFAULT_PAIRS + Math.floor(spare / PAIR_PITCH)), compact: false });
   }, [minHeight]);
 
   const designer = shape.compact ? <NoteCard /> : <DesignerRow pairs={shape.pairs} />;
@@ -120,7 +118,7 @@ export default function ResultSkeleton({ tab, rows, note, minHeight, label }: {
   );
 }
 
-const DEFAULT_PAIRS = 5, MIN_PAIRS = 3, MAX_PAIRS = 14;
+const DEFAULT_PAIRS = 5, MIN_PAIRS = 3;
 /** One pair row plus the gap under it, in px (see .sk-opt / .pp-options). */
 const PAIR_PITCH = 78;
 
@@ -133,8 +131,8 @@ function B({ w, h, r, className }: { w: number | string; h: number; r?: number; 
 /** The designer card with its list of primer pairs, and the search-settings rail beside it. */
 function DesignerRow({ pairs }: { pairs: number }) {
   return (
-    <div className="jd-row sk-grow">
-      <section className="card elevated jd sk-jd">
+    <div className="jd-row">
+      <section className="card elevated jd">
         <div className="jd-head">
           <div className="jd-head-main">
             <div className="jd-head-label"><B w={124} h={14} /><B w={58} h={22} r={99} /></div>

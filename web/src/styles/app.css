@@ -601,11 +601,6 @@ tr.is-target:hover td{background:var(--brand-tint)}
 .sk-col{display:flex;flex-direction:column;gap:8px;min-width:0}
 .sk-verdict{min-height:151px;background:var(--surface-2);border:1px solid var(--border)}
 .sk-verdict .v-body{gap:12px;padding-top:2px}
-/* designer: takes the slack of the content it replaces, the pair list ending above the foot */
-.sk-wrap .sk-grow{flex:1 0 auto}
-.sk-grow>.sk-jd{align-self:stretch;display:flex;flex-direction:column}
-.sk-jd .pp-foot{margin-top:auto}
-.sk-jd .pp-options{margin-bottom:14px}
 .sk-opt{min-height:70px;cursor:default}
 .sk-btns{display:flex;gap:8px}
 .sk-rail{gap:10px}
