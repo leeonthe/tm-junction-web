@@ -23,6 +23,7 @@ import { parseCustomInput, type CustomInput } from "./lib/customInput";
 import { analyzeCustom } from "./lib/customAmplify";
 import { DEFAULT_MODE, type Mode } from "./components/Hero";
 import LoadingState from "./components/LoadingState";
+import ResultSkeleton, { useDelayed } from "./components/ResultSkeleton";
 import TranscriptFilter from "./components/TranscriptFilter";
 import { ArrowRight } from "./components/icons";
 
@@ -440,6 +441,7 @@ export default function App() {
             )}
             {!loading && result && (
               <Result result={result} tab={tab} setTab={setTab} busy={busy}
+                pending={query.transcript}
                 backToVariants={gene ? backToVariants : undefined}
                 onSelect={selectIsoform} onInspect={inspectIsoform}
                 onExclude={setExclusion}
@@ -453,14 +455,25 @@ export default function App() {
   );
 }
 
-function Result({ result, tab, setTab, busy, onSelect, onInspect, backToVariants, onExclude }: {
+function Result({ result, tab, setTab, busy, pending, onSelect, onInspect, backToVariants, onExclude }: {
   result: AnalyzeResponse; tab: Tab; setTab: (t: Tab) => void;
+  /** The transcript being analyzed while `busy` — the one the reader just picked. */
+  pending?: string;
   busy: boolean; onSelect: (acc: string) => void; onInspect: (acc: string) => void;
   backToVariants?: () => void;
   onExclude: (exclude: string[]) => void;
 }) {
   const { gene, target_accession, target_verdict, summary } = result;
   const excludedNow = (result.meta?.excluded as string[] | undefined) ?? [];
+  // An in-place re-target that takes long enough to notice swaps the tab body for a
+  // skeleton. The body's last real height is kept so the page does not collapse under the
+  // reader, who usually clicked from the graph halfway down it.
+  const skeleton = useDelayed(busy, 150);
+  const body = useRef<HTMLDivElement>(null);
+  const bodyHeight = useRef<number>();
+  useEffect(() => {
+    if (!skeleton && body.current) bodyHeight.current = body.current.offsetHeight;
+  });
   /** Bring one transcript back into the comparison — from a dimmed row — with the accessions
    *  that are the same molecule, which the engine excluded alongside it. */
   const onInclude = (acc: string) => {
@@ -478,10 +491,12 @@ function Result({ result, tab, setTab, busy, onSelect, onInspect, backToVariants
         <button className="back-variants" onClick={backToVariants}>‹ All {gene.symbol} variants</button>
       )}
       <div className="res-head">
-        <span className="acc">{target_accession}</span>
+        <span className="acc">{skeleton && pending ? pending : target_accession}</span>
         <span className="arrow-sm"><ArrowRight /></span>
         <div className="gene-chips">
-          <span className="gchip">{variantLabel(target_verdict.variant, summary.nm_count)}</span>
+          {skeleton
+            ? <span className="sk sk-gchip" aria-hidden="true" />
+            : <span className="gchip">{variantLabel(target_verdict.variant, summary.nm_count)}</span>}
           <span className="gchip"><b>{gene.symbol}</b></span>
           {/* Whose gene — said outright for every species but the default, since an accession
               search never asked: NM_008084 is a mouse transcript because NCBI says so. */}
@@ -506,11 +521,16 @@ function Result({ result, tab, setTab, busy, onSelect, onInspect, backToVariants
         <button className={`tab ${tab === "gene" ? "on" : ""}`} onClick={() => setTab("gene")}>Gene classification</button>
       </div>
 
-      {tab === "summary" && <Summary result={result} busy={busy} onSelect={onSelect} onInclude={onInclude} filter={filter} />}
-
-      {tab === "pan" && <PanVariantTab result={result} busy={busy} filter={filter} />}
-
-      {tab === "gene" && <GeneClassification result={result} onSelect={onInspect} onInclude={onInclude} filter={filter} />}
+      {skeleton ? (
+        <ResultSkeleton tab={tab} rows={result.transcripts.length} minHeight={bodyHeight.current}
+          label={`Loading ${pending ?? target_accession}`} />
+      ) : (
+        <div ref={body} className="res-body">
+          {tab === "summary" && <Summary result={result} busy={busy} onSelect={onSelect} onInclude={onInclude} filter={filter} />}
+          {tab === "pan" && <PanVariantTab result={result} busy={busy} filter={filter} />}
+          {tab === "gene" && <GeneClassification result={result} onSelect={onInspect} onInclude={onInclude} filter={filter} />}
+        </div>
+      )}
 
       <footer><div className="foot-in">
         <span>Data: NCBI RefSeq · Datasets v2 ({gene.assembly})</span>

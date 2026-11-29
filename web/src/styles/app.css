@@ -16,6 +16,7 @@
   --eej-combo:#C026D3; --eej-single:#E5484D;
   --pick-exon:#94A3B8; --pick-exon-on:#475569;   /* neutral exon blocks in the gene picker */
   --shadow-card:0 2px 20px 7px rgba(16,24,40,.045);
+  --sk:#E9EBEF; --sk-hi:#F6F6F8;   /* skeleton block + the highlight that sweeps across it */
   --r-pill:99px; --r-lg:28px; --r-md:18px; --r-sm:12px;
   /* 1120 + 268: the settings panel takes 248px plus a 20px gap out of the designer row, so
      the page grows by exactly that to leave the designer card the 1072px it had before the
@@ -41,6 +42,7 @@
   --ok:#4ADE80; --ok-tint:#12271B; --ok-line:#3FB56B; --bad:#F2686C; --bad-tint:#331A1C; --bad-line:#C0474B;
   --amp-pair:#FACC15; --amp-pair-tint:#3A3410; --eej-combo:#E879F9; --eej-single:#F2686C;
   --pick-exon:#64748B; --pick-exon-on:#CBD5E1;
+  --sk:#232B37; --sk-hi:#303A48;
 }}
 :root[data-theme="dark"]{
   --bg:#0D1017; --hero:linear-gradient(180deg,#0D1017 0%,#0C1526 100%);
@@ -53,6 +55,7 @@
   --ok:#4ADE80; --ok-tint:#12271B; --ok-line:#3FB56B; --bad:#F2686C; --bad-tint:#331A1C; --bad-line:#C0474B;
   --amp-pair:#FACC15; --amp-pair-tint:#3A3410; --eej-combo:#E879F9; --eej-single:#F2686C;
   --pick-exon:#64748B; --pick-exon-on:#CBD5E1;
+  --sk:#232B37; --sk-hi:#303A48;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --exon-0:#93C5FD; --exon-1:#6EE7B7; --exon-2:#C4B5FD; --exon-3:#FCD34D; --exon-4:#F9A8D4;
@@ -582,6 +585,36 @@ tr.is-target:hover td{background:var(--brand-tint)}
 .detail-label{font-size:12.5px;font-weight:600;letter-spacing:-.01em;
   color:var(--faint);margin:6px 0 -6px;display:flex;align-items:center;gap:8px}
 .busy{opacity:.5;pointer-events:none;transition:opacity .15s}
+
+/* ---- skeleton: an in-place re-target that takes long enough to notice ---- */
+/* The tab components are fragments or flex columns laid out by main.wrap's 28px gap; the
+   wrapper that measures them has to keep that rhythm. */
+.res-body,.sk-wrap{display:flex;flex-direction:column;gap:28px}
+.sk{display:block;border-radius:8px;background:var(--sk) linear-gradient(90deg,transparent 0%,var(--sk-hi) 50%,transparent 100%) no-repeat;
+  background-size:45% 100%;background-position:-90% 0;animation:sk-sweep 1.3s ease-in-out infinite}
+@keyframes sk-sweep{to{background-position:190% 0}}
+.sk-wrap{animation:sk-in .18s ease-out}
+@keyframes sk-in{from{opacity:0}}
+.sk-wrap .card{display:flex;flex-direction:column;gap:12px}
+.sk-banner{height:104px;border-radius:var(--r-md)}
+.sk-title{width:220px;max-width:60%;height:20px;margin-bottom:8px}
+.sk-line{height:13px}
+.sk-block{height:150px;border-radius:var(--r-sm);margin:6px 0}
+.sk-wrap .sk-grow{flex:1 0 auto}
+.sk-grow .sk-block{flex:1 0 150px;height:auto}
+.sk-row{height:34px}
+/* A verdict-table row and a graph track are about this tall; matching them keeps the
+   placeholder graph where the real one was. */
+.sk-row-tall{height:66px}
+.sk-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.sk-tile{height:92px;border-radius:var(--r-md)}
+.sk-chips{display:flex;flex-wrap:wrap;gap:6px}
+.sk-chip{width:128px;height:27px;border-radius:var(--r-pill)}
+.sk-gchip{display:inline-block;width:86px;height:29px;border-radius:var(--r-pill)}
+.sk-track{display:flex;align-items:center;gap:16px;min-height:52px}
+.sk-track-label{flex:none;width:132px;height:14px}
+.sk-track-bar{flex:1;height:22px;border-radius:5px}
+@media (max-width:720px){.sk-tiles{grid-template-columns:repeat(2,1fr)}.sk-track-label{width:84px}}
 
 /* ---- Tm-guided junction designer ---- */
 .jd-badge{font-size:11px;font-weight:600;color:var(--eej);background:var(--eej-tint);
