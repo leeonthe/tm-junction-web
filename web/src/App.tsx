@@ -522,7 +522,8 @@ function Result({ result, tab, setTab, busy, pending, onSelect, onInspect, backT
       </div>
 
       {skeleton ? (
-        <ResultSkeleton tab={tab} rows={result.transcripts.length} minHeight={bodyHeight.current}
+        <ResultSkeleton key={tab} tab={tab} rows={result.transcripts.length}
+          note={summary.hard_case_count > 0} minHeight={bodyHeight.current}
           label={`Loading ${pending ?? target_accession}`} />
       ) : (
         <div ref={body} className="res-body">

@@ -590,31 +590,49 @@ tr.is-target:hover td{background:var(--brand-tint)}
 /* The tab components are fragments or flex columns laid out by main.wrap's 28px gap; the
    wrapper that measures them has to keep that rhythm. */
 .res-body,.sk-wrap{display:flex;flex-direction:column;gap:28px}
-.sk{display:block;border-radius:8px;background:var(--sk) linear-gradient(90deg,transparent 0%,var(--sk-hi) 50%,transparent 100%) no-repeat;
+/* Every part is a grey block inside the real component's layout classes (.verdict, .jd-row,
+   .pp-opt, .stat-tile, .tf …), so the placeholder has that component's geometry. */
+.sk{display:block;flex:none;max-width:100%;border-radius:6px;
+  background:var(--sk) linear-gradient(90deg,transparent 0%,var(--sk-hi) 50%,transparent 100%) no-repeat;
   background-size:45% 100%;background-position:-90% 0;animation:sk-sweep 1.3s ease-in-out infinite}
 @keyframes sk-sweep{to{background-position:190% 0}}
-.sk-wrap{animation:sk-in .18s ease-out}
+.sk-wrap{pointer-events:none;animation:sk-in .18s ease-out}
 @keyframes sk-in{from{opacity:0}}
-.sk-wrap .card{display:flex;flex-direction:column;gap:12px}
-.sk-banner{height:104px;border-radius:var(--r-md)}
-.sk-title{width:220px;max-width:60%;height:20px;margin-bottom:8px}
-.sk-line{height:13px}
-.sk-block{height:150px;border-radius:var(--r-sm);margin:6px 0}
+.sk-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.sk-verdict{min-height:151px;background:var(--surface-2);border:1px solid var(--border)}
+.sk-verdict .v-body{gap:12px;padding-top:2px}
+/* designer: takes the slack of the content it replaces, the pair list ending above the foot */
 .sk-wrap .sk-grow{flex:1 0 auto}
-.sk-grow .sk-block{flex:1 0 150px;height:auto}
-.sk-row{height:34px}
-/* A verdict-table row and a graph track are about this tall; matching them keeps the
-   placeholder graph where the real one was. */
-.sk-row-tall{height:66px}
-.sk-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-.sk-tile{height:92px;border-radius:var(--r-md)}
-.sk-chips{display:flex;flex-wrap:wrap;gap:6px}
-.sk-chip{width:128px;height:27px;border-radius:var(--r-pill)}
-.sk-gchip{display:inline-block;width:86px;height:29px;border-radius:var(--r-pill)}
-.sk-track{display:flex;align-items:center;gap:16px;min-height:52px}
-.sk-track-label{flex:none;width:132px;height:14px}
-.sk-track-bar{flex:1;height:22px;border-radius:5px}
-@media (max-width:720px){.sk-tiles{grid-template-columns:repeat(2,1fr)}.sk-track-label{width:84px}}
+.sk-grow>.sk-jd{align-self:stretch;display:flex;flex-direction:column}
+.sk-jd .pp-foot{margin-top:auto}
+.sk-jd .pp-options{margin-bottom:14px}
+.sk-opt{min-height:70px;cursor:default}
+.sk-btns{display:flex;gap:8px}
+.sk-rail{gap:10px}
+.sk-rail .sk-rail-sub{margin-top:12px}
+.sk-rail .jd-rail-cond .sk-field{width:auto!important}
+.sk-field{display:flex;flex-direction:column;gap:5px;width:100%}
+.sk-note{display:flex;flex-direction:column;gap:12px;min-height:139px}
+.sk-stat{display:flex;flex-direction:column;justify-content:center;gap:12px;min-height:93px}
+.sk-hardcase{min-height:104px;background:var(--surface-2);border:1px solid var(--border)}
+.sk-hardcase .sk-col{gap:10px;padding-top:3px}
+.sk-tf-head{min-height:19px}
+.sk-tf-sub{margin:2px 0 13px}
+/* exon graph: a label and a run of exon blocks on an intron line, per transcript */
+.sk-graph-head{align-items:flex-start}
+.sk-legend{display:flex;gap:16px;flex-wrap:wrap}
+.sk-tracks{margin-top:38px}
+.sk-track{display:grid;grid-template-columns:13.5% 1fr;align-items:center;height:42px}
+.sk-exons{position:relative;height:16px;
+  background:linear-gradient(var(--border-2),var(--border-2)) left center/100% 1px no-repeat}
+.sk-exons .sk{position:absolute;top:0;height:16px;border-radius:3px}
+.sk-axis{height:1px;margin:16px 0 0 13.5%;background:var(--border-2)}
+.sk-graph-foot{margin-top:68px}
+/* verdict table: a header line, then a two-line accession cell and three single cells */
+.sk-tr{display:grid;grid-template-columns:28% 22% 31% 1fr;align-items:center;height:70px;padding:0 14px;
+  border-bottom:1px solid var(--divider)}
+.sk-tr:last-child{border-bottom:0}
+.sk-th{height:40px}
 
 /* ---- Tm-guided junction designer ---- */
 .jd-badge{font-size:11px;font-weight:600;color:var(--eej);background:var(--eej-tint);
