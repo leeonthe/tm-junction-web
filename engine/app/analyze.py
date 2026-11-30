@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from . import ncbi, overlap, panvariant, primers
 from . import species as species_mod
-from .amplify import AmplifyResult, analyze_amplifiability, cumulative_exon_ends
+from .amplify import (
+    DEFAULT_K, AmplifyResult, analyze_amplifiability, cumulative_exon_ends, kmer_carrier_counts,
+)
 from .models import (
     FEATURES, AnalyzeResponse, CustomTranscriptOut, CustomTranscriptsResponse, ExcludedTranscript, Exon,
     GeneExonOut, GeneInfo, GeneLookupResponse, GeneSummary,
@@ -61,8 +63,9 @@ def lookup_gene(symbol: str, species: str | None = None) -> GeneLookupResponse:
     """Gene symbol (+ species, human by default) -> its NM/NR transcripts and exon
     alignment (no classification).
 
-    A lightweight reference step: no mRNA sequences are fetched and no amplifiability is
-    computed — just the structural picture so the user can choose a variant to analyze.
+    A reference step: the structural picture, so the user can choose a variant to analyze.
+    No verdict is reported here — the only use made of one is the reading order, where
+    transcripts no primer pair can isolate go last (see _infeasible_accessions).
     """
     name = (symbol or "").strip()
     if not name:
@@ -107,8 +110,58 @@ def lookup_gene(symbol: str, species: str | None = None) -> GeneLookupResponse:
             exons=[GeneExonOut(order=i + 1, begin=b, end=e) for i, (b, e) in enumerate(exons)],
         ))
     # MANE first, then longest transcript to shortest — a stable, useful reading order.
-    out.sort(key=lambda x: (not x.is_mane, -x.length))
+    # Except that a transcript no primer pair can isolate goes below every one that can be:
+    # the top row is the one a first-time visitor clicks, and the MANE transcript is often
+    # exactly such a dead end (GAPDH NM_002046.7), because the other variants are cut from it.
+    infeasible = _infeasible_accessions(transcripts)
+    out.sort(key=lambda x: (x.accession in infeasible, not x.is_mane, -x.length))
     return GeneLookupResponse(gene=_gene_info(gene), transcripts=out)
+
+
+# Above this many distinct transcripts the picker keeps its plain order: classifying every
+# one of them costs more than a reference step should (BRCA1 has several hundred).
+_ORDER_MAX_TRANSCRIPTS = 60
+_infeasible_memo: dict[tuple, frozenset[str]] = {}
+
+
+def _infeasible_accessions(transcripts: list[dict], k: int = DEFAULT_K) -> frozenset[str]:
+    """Accessions /analyze would call Infeasible, for ordering the gene picker.
+
+    The same test as analyze_events, on the same fold (one transcript per sequence), so the
+    row that sinks here is the row that gets the grey verdict when clicked. Every accession
+    of a folded group carries its representative's answer.
+
+    Ordering is a courtesy, never a reason for the lookup to fail: if the sequences cannot
+    be had right now (NCBI unreachable or over budget), or the gene is too large to classify
+    in passing, nothing is demoted and the plain order stands. The fetch is not extra work
+    for the usual visit — the analysis one click later needs the same sequences.
+    """
+    accs = {t["accession"]: t for t in transcripts}
+    if len(accs) < 2:          # nothing to be told apart from
+        return frozenset()
+    key = (k, tuple((a, tuple(map(tuple, t["exons"]))) for a, t in accs.items()))
+    if key in _infeasible_memo:
+        return _infeasible_memo[key]
+    try:
+        seqs = ncbi.get_sequences(list(accs))
+    except Exception:
+        return frozenset()
+    reps, same_seq = _same_sequence_groups(accs, seqs, None)
+    if len(reps) > _ORDER_MAX_TRANSCRIPTS:
+        return frozenset()
+    counts = kmer_carrier_counts([seqs[a] for a in reps], k)
+    hard: set[str] = set()
+    for a in reps:
+        sibs = [o for o in reps if o != a]
+        amp = analyze_amplifiability(
+            accs[a]["exons"], seqs[a], [seqs[o] for o in sibs], k=k,
+            sibling_exons=[accs[o]["exons"] for o in sibs], carrier_counts=counts)
+        if amp.tier == "NO_SINGLE_UNIQUE_JUNCTION":
+            hard.update([a, *same_seq.get(a, [])])
+    if len(_infeasible_memo) >= 512:
+        _infeasible_memo.clear()
+    _infeasible_memo[key] = frozenset(hard)
+    return _infeasible_memo[key]
 
 
 def _pick_representative(members: list[str], accs: dict, target_acc: str | None) -> str:

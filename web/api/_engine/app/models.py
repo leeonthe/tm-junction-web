@@ -225,7 +225,7 @@ class GeneTranscriptOut(BaseModel):
     accession: str
     variant: str | None = None      # NCBI's "transcript variant N"; None = mono-isoform
     # Other accessions with the identical exon structure — the same molecule under another
-    # accession. Structure, not sequence: /gene deliberately fetches no sequences.
+    # accession. Folded by structure, not sequence — identical exons splice to one mRNA.
     same_structure_accessions: list[str] = []
     same_structure_variants: list[str | None] = []   # aligned; see TranscriptVerdict
     placed_via: str | None = None                    # see TranscriptVerdict

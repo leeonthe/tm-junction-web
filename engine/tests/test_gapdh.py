@@ -173,3 +173,48 @@ def test_invalid_accession():
     for bad in ["ENST00000229239", "hello", "", "NP_000537.3"]:
         with pytest.raises(AnalysisError):
             analyze(bad)
+
+
+def test_the_gene_picker_lists_infeasible_transcripts_last():
+    """The top row is what a first-time visitor clicks, and GAPDH's MANE transcript is the one
+    no primer pair can isolate — so it reads last, below every transcript that has a design."""
+    from app.analyze import analyze, lookup_gene
+
+    order = [t.accession for t in lookup_gene("GAPDH").transcripts]
+    assert order[-1] == "NM_002046.7"
+    # The rest keep their order: longest first.
+    lengths = [t.length for t in lookup_gene("GAPDH").transcripts[:-1]]
+    assert lengths == sorted(lengths, reverse=True)
+    # And the row that leads is one the analysis can actually design for.
+    assert analyze(order[0]).target_verdict.amplifiable
+
+
+def test_the_window_scan_shortcut_gives_the_same_result():
+    """carrier_counts replaces the per-sibling scan; the whole result must be identical."""
+    from app import ncbi
+    from app import species as species_mod
+    from app.amplify import analyze_amplifiability, kmer_carrier_counts
+
+    gene = ncbi.refseq_transcripts(ncbi.get_product_report("GAPDH", species_mod.HUMAN),
+                                   species_mod.HUMAN)
+    accs = {t["accession"]: t for t in gene.transcripts}
+    seqs = ncbi.get_sequences(list(accs))
+    counts = kmer_carrier_counts(list(seqs.values()))
+    for a, t in accs.items():
+        sibs = [o for o in accs if o != a]
+        args = (t["exons"], seqs[a], [seqs[o] for o in sibs])
+        kw = dict(sibling_exons=[accs[o]["exons"] for o in sibs])
+        assert analyze_amplifiability(*args, **kw, carrier_counts=counts) == \
+            analyze_amplifiability(*args, **kw)
+
+
+def test_the_gene_picker_survives_unavailable_sequences(monkeypatch):
+    """Ordering is a courtesy: with no sequences to classify from, the plain order stands."""
+    from app import analyze as analyze_mod, ncbi
+
+    def down(_):
+        raise RuntimeError("NCBI unreachable")
+    monkeypatch.setattr(ncbi, "get_sequences", down)
+    monkeypatch.setattr(analyze_mod, "_infeasible_memo", {})
+    assert analyze_mod.lookup_gene("GAPDH").transcripts[0].accession == "NM_002046.7"
+

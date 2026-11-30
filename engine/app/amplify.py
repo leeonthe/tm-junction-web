@@ -293,14 +293,35 @@ def discriminating_two_junctions(
     return (best[1], best[2]) if best else None
 
 
+def kmer_carrier_counts(seqs: list[str], k: int = DEFAULT_K) -> dict[str, int]:
+    """k-mer -> how many of `seqs` carry it at least once.
+
+    "This window is a substring of no sibling" is the same statement as "the target is the
+    only transcript carrying this k-mer", and the second can be answered for every
+    transcript of a gene from one pass over its sequences. `seqs` must be the whole
+    comparison set, each transcript once: the target and every sibling.
+    """
+    counts: dict[str, int] = {}
+    for s in seqs:
+        s = s.upper()
+        for w in {s[i:i + k] for i in range(len(s) - k + 1)}:
+            counts[w] = counts.get(w, 0) + 1
+    return counts
+
+
 def analyze_amplifiability(
     target_exons: list[Interval],
     target_seq: str,
     sibling_seqs: list[str],
     k: int = DEFAULT_K,
     sibling_exons: list[list[Interval]] | None = None,
+    carrier_counts: dict[str, int] | None = None,
 ) -> AmplifyResult:
     """Core sequence test. `target_seq` and `sibling_seqs` are mRNA sequences (5'->3').
+
+    `carrier_counts` is an optional shortcut for the window scan, from `kmer_carrier_counts`
+    over the target AND its siblings: a window is then unique iff exactly one transcript —
+    the target — carries it. Same answer as scanning every sibling, without the scan.
 
     A window is unique iff it is a substring of no sibling. Tiering (with `sibling_exons`
     supplied, paired index-wise with `sibling_seqs`):
@@ -326,7 +347,8 @@ def analyze_amplifiability(
     n = len(seq)
     for i in range(n - k + 1):
         w = seq[i:i + k]
-        if all(w not in o for o in others):
+        if (carrier_counts.get(w) == 1 if carrier_counts is not None
+                else all(w not in o for o in others)):
             e1 = _exon_at(cum, i)
             e2 = _exon_at(cum, i + k - 1)
             if e1 == e2:

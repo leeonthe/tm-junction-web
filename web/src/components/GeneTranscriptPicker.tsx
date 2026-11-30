@@ -6,7 +6,9 @@ import { speciesOf } from "../lib/species";
 /**
  * Gene-name result: a reference alignment of every NM and NR transcript for the gene, so the
  * user can choose which variant to analyze. Deliberately tier-less — no Conventional /
- * Needs-EEJ / Hard-case coloring here; that comes only after a variant is analyzed.
+ * Needs-EEJ / Hard-case coloring here; that comes only after a variant is analyzed. The one
+ * thing a verdict does decide is the order the engine sends: transcripts no primer pair can
+ * isolate come last, so the row a first-time visitor clicks is one that has a design.
  */
 export default function GeneTranscriptPicker({
   data, onSelect, busy,
