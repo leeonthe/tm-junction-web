@@ -232,8 +232,9 @@ export default function Guide({ onBack, onMethod, backLabel }: {
             this transcript. An ordinary primer pair placed there is specific.</li>
           <li><b className="t-eej-ink">EEJ-dependent</b> — no exonic stretch is unique, but
             one exon–exon junction is. A primer spanning that junction is specific.</li>
-          <li><b className="t-hard-ink">Infeasible</b> — no single unique region or junction
-            exists. One primer pair cannot isolate it; it needs two junction primers.</li>
+          <li><b className="t-hard-ink">Infeasible</b> — no unique region or junction exists,
+            and no combination of two is unique either. No primer pair can isolate it, not
+            even two junction primers.</li>
         </ul>
         <p className="mth-note">
           The yellow marks on the exon graph are primer target sites — the regions that

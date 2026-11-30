@@ -81,8 +81,9 @@ export default function Method({ onBack, backLabel }: { onBack: () => void; back
             junction designer does.
           </li>
           <li>
-            <b className="t-hard-ink">Infeasible</b> — neither exists. No single primer pair can
-            separate this isoform, and a junction-combination strategy is required.
+            <b className="t-hard-ink">Infeasible</b> — neither exists, and no pairing of exons
+            and junctions is unique to the isoform either. No primer pair can separate it from
+            the others — a junction combination included.
           </li>
         </ul>
         <p className="mth-note">

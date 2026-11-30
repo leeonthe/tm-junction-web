@@ -21,7 +21,7 @@ export default function PrimerCard({ design, mrna, verdict }: {
     return (
       <section className="card">
         <p className="card-label" style={{ marginBottom: 12 }}>Designed primers</p>
-        <div className="error-box"><b>No single-primer design.</b> {design.mechanism}</div>
+        <div className="error-box"><b>No primer design.</b> {design.mechanism}</div>
       </section>
     );
   }

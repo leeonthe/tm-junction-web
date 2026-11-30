@@ -28,7 +28,8 @@ a window found in no sibling is a target-specific primer site.
   pair works.
 - **EEJ-dependent** — no exon-internal window is unique, but one exon–exon junction is;
   the primer must straddle that splice.
-- **Infeasible** — neither exists; only a junction-combination strategy can isolate it.
+- **Infeasible** — neither exists, nor any exon or junction combination unique to it; no
+  primer pair can isolate it.
 
 For EEJ-dependent transcripts the junction designer applies the paper's Tm rule: the whole
 primer must melt inside your chosen range while each arm alone stays ≥ 15 °C below it, so

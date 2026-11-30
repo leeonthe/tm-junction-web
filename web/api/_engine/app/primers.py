@@ -248,8 +248,8 @@ def design(target_exons: list[Interval], target_seq: str,
     if amp.tier == "NO_SINGLE_UNIQUE_JUNCTION":
         return PrimerDesign(
             tier=amp.tier,
-            mechanism="No single unique region or junction — needs a junction-combination "
-                      "(dual-junction) strategy.",
+            mechanism="No unique region or junction, and no exon or junction combination that "
+                      "only this transcript carries — no primer pair can isolate it.",
             flags=["NO_SINGLE_UNIQUE_JUNCTION"],
         )
 

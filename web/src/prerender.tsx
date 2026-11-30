@@ -53,7 +53,8 @@ function Landing() {
             <li><b>EEJ-independent</b> — a unique window sits inside one exon; a conventional pair works.</li>
             <li><b>EEJ-dependent</b> — no exon is unique but one exon–exon junction is; the primer must
               straddle that splice, and the Tm junction rule sets how much of it lies on each side.</li>
-            <li><b>Infeasible</b> — neither exists; only a junction-combination strategy can isolate it.</li>
+            <li><b>Infeasible</b> — neither exists, nor any exon or junction combination unique to it; no primer
+              pair can isolate it.</li>
           </ul>
           <p>
             It also designs <b>one primer pair for the whole gene</b> — every variant at one product

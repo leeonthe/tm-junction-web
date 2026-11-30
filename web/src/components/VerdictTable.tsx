@@ -159,5 +159,5 @@ export function mechanism(t: TranscriptVerdict, solo = false): string {
     const p = t.amplify_exon_pair;
     return p ? `Exon pair · exon ${p[0]} + exon ${p[1]}` : "EEJ-independent";
   }
-  return "No single unique feature";
+  return "No unique feature or combination";
 }

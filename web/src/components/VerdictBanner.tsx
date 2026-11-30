@@ -16,7 +16,7 @@ export default function VerdictBanner({ v }: { v: TranscriptVerdict }) {
 
   const chip = v.tier === "CONVENTIONAL" ? "Distinctly amplifiable · EEJ-independent primer"
     : v.tier === "NEEDS_EEJ" ? "EEJ-dependent — needs an exon–exon junction primer"
-    : "Infeasible · no single unique feature";
+    : "Infeasible · no unique feature or combination";
 
   return (
     <section className={`verdict ${verdictClass[v.tier]}`}>
@@ -95,9 +95,10 @@ function Explanation({ v, region, junc }: {
   }
   return (
     <p>
-      Needs a junction-combination (dual-junction) strategy.
-      <Info>No unique region and no unique single junction, so neither an EEJ-independent nor
-        a single EEJ primer can isolate it.</Info>
+      No primer pair isolates it — not even a junction combination.
+      <Info>It has no unique region and no unique junction, and every pairing of its exons
+        and junctions is carried together by at least one other isoform — so any primer pair
+        that amplifies it amplifies that isoform too.</Info>
     </p>
   );
 }

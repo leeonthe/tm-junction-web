@@ -84,7 +84,7 @@ describe("mechanism", () => {
     // The prose moved OUT of the EEJ-location column, not out of the table: that column
     // holds coordinates, and a hard case has none.
     const hard = v({ tier: "NO_SINGLE_UNIQUE_JUNCTION", amplifiable: false, needs_eej: false });
-    expect(mechanism(hard)).toBe("No single unique feature");
+    expect(mechanism(hard)).toBe("No unique feature or combination");
     expect(eejPlan(hard)).toBeNull();
   });
 });

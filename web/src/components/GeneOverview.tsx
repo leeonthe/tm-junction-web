@@ -41,13 +41,14 @@ export default function GeneOverview({ result }: { result: AnalyzeResponse }) {
         <section className="hardcase">
           <span className="hc-ic"><Alert /></span>
           <div>
-            <h4>{summary.hard_case_count} isoform{summary.hard_case_count > 1 ? "s have" : " has"} no single distinguishing feature</h4>
+            <h4>{summary.hard_case_count} isoform{summary.hard_case_count > 1 ? "s" : ""} cannot be isolated by any primer pair</h4>
             <p>
-              Needs a <b>junction-combination</b> strategy — planned, not yet automated.
-              {maneHard && <> In {gene.symbol} this is the MANE transcript.</>}
-              <Info>They share every exon region <i>and</i> every splice junction with another
-                isoform, so neither an EEJ-independent nor a single EEJ primer can isolate
-                them.</Info>
+              No unique region, no unique junction, and no <b>combination</b> of exons or
+              junctions sets {summary.hard_case_count > 1 ? "them" : "it"} apart.
+              {maneHard && <> In {gene.symbol} this {summary.hard_case_count > 1 ? "includes" : "is"} the MANE transcript.</>}
+              <Info>Every exon region, every splice junction and every pairing of the two is
+                also carried by another isoform, so a primer pair that amplifies one of these
+                amplifies that isoform too — a junction combination included.</Info>
             </p>
           </div>
         </section>
