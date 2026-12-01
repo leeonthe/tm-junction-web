@@ -1,7 +1,7 @@
 # Usage tracking
 
-TransPrimer records two things: who visited each day, and which genes or accessions were
-searched. Code: [`web/src/lib/track.ts`](../web/src/lib/track.ts) (browser) and
+TransPrimer records two things: who visited each day (and from where), and which genes or
+accessions were searched. Code: [`web/src/lib/track.ts`](../web/src/lib/track.ts) (browser) and
 [`web/api/_track.py`](../web/api/_track.py) (the `/api/track` endpoint).
 
 ## Turning it on
@@ -25,8 +25,19 @@ browser, not a person. `day` is the date in Eastern time (`America/New_York`); `
 **`visits`**: one document per visitor per day.
 
 ```json
-{ "visitor": "cd2b89e9-…", "day": "2026-11-19", "first_at": "2026-11-19T16:06:16Z" }
+{ "visitor": "cd2b89e9-…", "day": "2026-11-19", "first_at": "2026-11-19T16:06:16Z",
+  "country": "US", "region": "MD", "city": "Baltimore" }
 ```
+
+- `country`, `region` and `city` are where the day's first page load came from: an ISO
+  country code, the region code within it (a US state, a province) and a city name.
+- They are Vercel's lookup of the caller's IP address (the `x-vercel-ip-*` request headers).
+  The IP address itself is not stored.
+- The place is an estimate. A VPN reports the VPN's city; a campus network usually reports
+  the campus.
+- Any of the three can be absent: Vercel does not always know the city, and a visit recorded
+  before places were stored (they have been since December 2026), or by a copy of the site
+  not served by Vercel, has none.
 
 **`searches`**: one document per search the user started.
 
@@ -69,6 +80,17 @@ Visitors on one day:
 
 ```js
 db.visits.countDocuments({ day: "2026-11-19" })
+```
+
+Visitors by place (a visitor seen in two cities counts in both):
+
+```js
+db.visits.aggregate([
+  { $match: { country: { $type: "string" } } },
+  { $group: { _id: { visitor: "$visitor", country: "$country", region: "$region", city: "$city" } } },
+  { $group: { _id: { country: "$_id.country", region: "$_id.region", city: "$_id.city" }, visitors: { $sum: 1 } } },
+  { $sort: { visitors: -1 } },
+])
 ```
 
 Returning visitors (seen on more than one day):

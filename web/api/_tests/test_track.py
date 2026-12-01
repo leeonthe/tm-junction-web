@@ -94,6 +94,62 @@ def test_the_same_visitor_on_another_day_is_a_new_document(db):
     assert [d["day"] for d in db.visits.docs] == ["2026-11-19", "2026-11-20"]
 
 
+# ---- where a visit came from ----------------------------------------------------------------
+
+VERCEL_GEO = {"x-vercel-ip-country": "US", "x-vercel-ip-country-region": "MD",
+              "x-vercel-ip-city": "Baltimore"}
+
+
+def test_a_visit_keeps_the_country_region_and_city_vercel_reports(db):
+    assert client.post("/api/track", json={"type": "visit", "visitor": VISITOR},
+                       headers=VERCEL_GEO).status_code == 204
+    (doc,) = db.visits.docs
+    assert (doc["country"], doc["region"], doc["city"]) == ("US", "MD", "Baltimore")
+
+
+def test_the_place_is_the_days_first_loads(db):
+    client.post("/api/track", json={"type": "visit", "visitor": VISITOR}, headers=VERCEL_GEO)
+    client.post("/api/track", json={"type": "visit", "visitor": VISITOR},
+                headers={**VERCEL_GEO, "x-vercel-ip-country-region": "NY", "x-vercel-ip-city": "New%20York"})
+    (doc,) = db.visits.docs
+    assert doc["city"] == "Baltimore"
+
+
+def test_a_request_that_did_not_come_through_vercel_stores_no_place(db):
+    post({"type": "visit", "visitor": VISITOR})
+    (doc,) = db.visits.docs
+    assert not {"country", "region", "city"} & doc.keys()
+
+
+def test_the_city_is_percent_decoded():
+    assert _track.place_of({"x-vercel-ip-country": "BR", "x-vercel-ip-country-region": "SP",
+                            "x-vercel-ip-city": "S%C3%A3o%20Paulo"}) == {
+        "country": "BR", "region": "SP", "city": "São Paulo"}
+
+
+@pytest.mark.parametrize("headers, place", [
+    ({"x-vercel-ip-country": "KR", "x-vercel-ip-country-region": "11", "x-vercel-ip-city": "Seoul"},
+     {"country": "KR", "region": "11", "city": "Seoul"}),
+    ({"x-vercel-ip-country": "us"}, {"country": "US"}),                          # country alone
+    ({"x-vercel-ip-country-region": "MD", "x-vercel-ip-city": "Baltimore"}, {}),  # no country: nothing
+    ({"x-vercel-ip-country": "USA", "x-vercel-ip-city": "Baltimore"}, {}),        # not a country code
+    ({"x-vercel-ip-country": "US", "x-vercel-ip-country-region": "Maryland!"}, {"country": "US"}),
+    ({"x-vercel-ip-country": "US", "x-vercel-ip-city": "A" * 500}, {"country": "US", "city": "A" * 80}),
+    ({"x-vercel-ip-country": "US", "x-vercel-ip-city": "Bal%00timore"}, {"country": "US"}),
+    ({}, {}),
+])
+def test_only_usable_place_values_are_kept(headers, place):
+    assert _track.place_of(headers) == place
+
+
+def test_a_search_stores_no_place(db):
+    client.post("/api/track", headers=VERCEL_GEO, json={
+        "type": "search", "visitor": VISITOR, "kind": "gene", "query": "GAPDH",
+        "species": "human", "gene": "GAPDH", "ok": True})
+    (doc,) = db.searches.docs
+    assert not {"country", "region", "city"} & doc.keys()
+
+
 # ---- searches -------------------------------------------------------------------------------
 
 def test_a_successful_search_keeps_what_was_typed_and_what_it_resolved_to(db):

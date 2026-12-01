@@ -4,13 +4,19 @@ Two collections, both append-only and kept indefinitely:
 
   visits    one document per visitor per Eastern day. The day's first page load inserts
             it; every later load that day is an upsert that changes nothing. "Visitors on
-            a day" is a count of that day's documents.
+            a day" is a count of that day's documents. It also keeps where that first load
+            came from: country, region (a US state, a province) and city.
   searches  one document per search the user started: what was typed, for which species,
             what it resolved to. A FAILED search additionally keeps the error code, the
             message the user saw and which engine answered, so it can be re-run.
 
 The visitor is a random id the page keeps in localStorage (see web/src/lib/track.ts). No
 IP address, user agent or pasted sequence is stored.
+
+The place is Vercel's own lookup of the caller's IP, which it attaches to every request as
+x-vercel-ip-* headers; a browser cannot set them. City level is as fine as it goes, and it
+is an estimate: a VPN reports the VPN's city, a campus network usually the campus. A request
+that did not come through Vercel has no such headers and stores no place.
 
 `day` is the calendar date in America/New_York — a day runs midnight to midnight Eastern,
 through both EST and EDT. Timestamps themselves are UTC, as MongoDB stores every date.
@@ -29,10 +35,12 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Annotated, Any, Literal, Optional, Union
+import re
+from typing import Annotated, Any, Literal, Mapping, Optional, Union
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
-from fastapi import Body, FastAPI, Response
+from fastapi import Body, FastAPI, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.species import SPECIES
@@ -48,6 +56,10 @@ QUERY_MAX = 200
 GENE_MAX = 64
 ERROR_MAX = 64
 MESSAGE_MAX = 500
+CITY_MAX = 80
+
+_COUNTRY = re.compile(r"[A-Z]{2}")          # ISO 3166-1 alpha-2: "US"
+_REGION = re.compile(r"[A-Z0-9]{1,3}")      # the ISO 3166-2 part after the country: "MD", "11"
 
 Visitor = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{8,64}$")]
 
@@ -94,6 +106,26 @@ Event = Annotated[Union[Visit, Search], Field(discriminator="type")]
 def eastern_day(now: datetime) -> str:
     """The calendar date in Eastern time of a timezone-aware instant, as YYYY-MM-DD."""
     return now.astimezone(EASTERN).strftime("%Y-%m-%d")
+
+
+def place_of(headers: Mapping[str, str]) -> dict:
+    """Where Vercel says a request came from, as the fields a visit stores.
+
+    Each of country / region / city is present only when Vercel supplied a usable value.
+    A region or city without a country is dropped: "MD" alone names nothing.
+    """
+    country = (headers.get("x-vercel-ip-country") or "").strip().upper()
+    if not _COUNTRY.fullmatch(country):
+        return {}
+    place = {"country": country}
+    region = (headers.get("x-vercel-ip-country-region") or "").strip().upper()
+    if _REGION.fullmatch(region):
+        place["region"] = region
+    # The city arrives percent-encoded: "S%C3%A3o%20Paulo".
+    city = " ".join(unquote(headers.get("x-vercel-ip-city") or "").split())[:CITY_MAX]
+    if city and city.isprintable():
+        place["city"] = city
+    return place
 
 
 def search_doc(ev: Search, now: datetime) -> dict:
@@ -147,14 +179,16 @@ def _db():
     return db
 
 
-def record(ev: Union[Visit, Search], now: datetime) -> None:
+def record(ev: Union[Visit, Search], now: datetime, place: Optional[dict] = None) -> None:
     db = _db()
     if db is None:
         return
     if isinstance(ev, Visit):
         day = eastern_day(now)
+        # The place is the day's first load's, like first_at: a later load from somewhere
+        # else that day changes nothing.
         db.visits.update_one({"visitor": ev.visitor, "day": day},
-                             {"$setOnInsert": {"first_at": now}}, upsert=True)
+                             {"$setOnInsert": {"first_at": now, **(place or {})}}, upsert=True)
     else:
         db.searches.insert_one(search_doc(ev, now))
 
@@ -163,9 +197,9 @@ app = FastAPI(title="TransPrimer usage tracking", docs_url=None, redoc_url=None,
 
 
 @app.post("/track", status_code=204)
-def track(ev: Annotated[Event, Body()]) -> Response:
+def track(ev: Annotated[Event, Body()], request: Request) -> Response:
     try:
-        record(ev, datetime.now(timezone.utc))
+        record(ev, datetime.now(timezone.utc), place_of(request.headers))
     except Exception:   # noqa: BLE001 — a lost record is acceptable; a failing page is not
         log.exception("usage record not stored")
     return Response(status_code=204)
