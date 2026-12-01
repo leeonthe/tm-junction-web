@@ -4,8 +4,9 @@ Two collections, both append-only and kept indefinitely:
 
   visits    one document per visitor per Eastern day. The day's first page load inserts
             it; every later load that day is an upsert that changes nothing. "Visitors on
-            a day" is a count of that day's documents. It also keeps where that first load
-            came from: country, region (a US state, a province) and city.
+            a day" is a count of that day's documents. It also keeps where the visitor
+            was that day: country, region (a US state, a province) and city, from the
+            first load that came with one.
   searches  one document per search the user started: what was typed, for which species,
             what it resolved to. A FAILED search additionally keeps the error code, the
             message the user saw and which engine answered, so it can be re-run.
@@ -185,10 +186,15 @@ def record(ev: Union[Visit, Search], now: datetime, place: Optional[dict] = None
         return
     if isinstance(ev, Visit):
         day = eastern_day(now)
-        # The place is the day's first load's, like first_at: a later load from somewhere
-        # else that day changes nothing.
-        db.visits.update_one({"visitor": ev.visitor, "day": day},
-                             {"$setOnInsert": {"first_at": now, **(place or {})}}, upsert=True)
+        key = {"visitor": ev.visitor, "day": day}
+        res = db.visits.update_one(key, {"$setOnInsert": {"first_at": now, **(place or {})}},
+                                   upsert=True)
+        # The place is set once, by the day's first load that has one: usually the first
+        # load, and then a later load from somewhere else changes nothing. A document that
+        # was stored without a place (Vercel had none for that request, or it predates
+        # places) takes this load's.
+        if place and res.upserted_id is None:
+            db.visits.update_one({**key, "country": {"$exists": False}}, {"$set": place})
     else:
         db.searches.insert_one(search_doc(ev, now))
 

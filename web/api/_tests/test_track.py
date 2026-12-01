@@ -9,6 +9,7 @@ The database is a stand-in: these tests pin down what is written and when, not M
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,10 +34,17 @@ class FakeCollection:
         self.docs.append(doc)
 
     def update_one(self, flt, update, upsert=False):
-        if any(all(d.get(k) == v for k, v in flt.items()) for d in self.docs):
-            return
-        assert upsert
+        def matches(doc):
+            return all((k in doc) == v["$exists"] if isinstance(v, dict) else doc.get(k) == v
+                       for k, v in flt.items())
+        found = next((d for d in self.docs if matches(d)), None)
+        if found is not None:
+            found.update(update.get("$set", {}))
+            return SimpleNamespace(upserted_id=None)
+        if not upsert:
+            return SimpleNamespace(upserted_id=None)
         self.docs.append({**flt, **update["$setOnInsert"]})
+        return SimpleNamespace(upserted_id=len(self.docs))
 
 
 class FakeDb:
@@ -105,6 +113,14 @@ def test_a_visit_keeps_the_country_region_and_city_vercel_reports(db):
                        headers=VERCEL_GEO).status_code == 204
     (doc,) = db.visits.docs
     assert (doc["country"], doc["region"], doc["city"]) == ("US", "MD", "Baltimore")
+
+
+def test_a_visit_stored_without_a_place_takes_the_next_loads(db):
+    post({"type": "visit", "visitor": VISITOR})                      # no place known
+    client.post("/api/track", json={"type": "visit", "visitor": VISITOR}, headers=VERCEL_GEO)
+    (doc,) = db.visits.docs
+    assert (doc["country"], doc["region"], doc["city"]) == ("US", "MD", "Baltimore")
+    assert doc["day"] == _track.eastern_day(doc["first_at"])         # first_at is still the first load's
 
 
 def test_the_place_is_the_days_first_loads(db):

@@ -29,8 +29,10 @@ browser, not a person. `day` is the date in Eastern time (`America/New_York`); `
   "country": "US", "region": "MD", "city": "Baltimore" }
 ```
 
-- `country`, `region` and `city` are where the day's first page load came from: an ISO
-  country code, the region code within it (a US state, a province) and a city name.
+- `country`, `region` and `city` are where the visitor was that day: an ISO country code,
+  the region code within it (a US state, a province) and a city name. They come from the
+  day's first page load that had a place, and a later load from somewhere else does not
+  change them.
 - They are Vercel's lookup of the caller's IP address (the `x-vercel-ip-*` request headers).
   The IP address itself is not stored.
 - The place is an estimate. A VPN reports the VPN's city; a campus network usually reports
