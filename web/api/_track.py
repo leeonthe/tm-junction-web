@@ -1,15 +1,14 @@
 """POST /api/track — who visited, and what they searched.
 
-Two collections, both append-only and kept indefinitely:
+Two MySQL tables, both append-only and kept indefinitely:
 
-  visits    one document per visitor per Eastern day. The day's first page load inserts
-            it; every later load that day is an upsert that changes nothing. "Visitors on
-            a day" is a count of that day's documents. It also keeps where the visitor
-            was that day: country, region (a US state, a province) and city, from the
-            first load that came with one.
-  searches  one document per search the user started: what was typed, for which species,
-            what it resolved to. A FAILED search additionally keeps the error code, the
-            message the user saw and which engine answered, so it can be re-run.
+  visits    one row per visitor per Eastern day. The day's first page load inserts it;
+            every later load that day changes nothing. "Visitors on a day" is a count of
+            that day's rows. It also keeps where the visitor was that day: country, region
+            (a US state, a province) and city, from the first load that came with one.
+  searches  one row per search the user started: what was typed, for which species, what
+            it resolved to. A FAILED search additionally keeps the error code, the message
+            the user saw and which engine answered, so it can be re-run.
 
 The visitor is a random id the page keeps in localStorage (see web/src/lib/track.ts). No
 IP address, user agent or pasted sequence is stored.
@@ -20,25 +19,28 @@ is an estimate: a VPN reports the VPN's city, a campus network usually the campu
 that did not come through Vercel has no such headers and stores no place.
 
 `day` is the calendar date in America/New_York — a day runs midnight to midnight Eastern,
-through both EST and EDT. Timestamps themselves are UTC, as MongoDB stores every date.
+through both EST and EDT. Timestamps themselves are UTC, in DATETIME columns, which carry
+no time zone of their own.
 
 This lives beside the engine, not in it: `_engine` is a vendored copy that is overwritten
 from ../engine on every sync, and the standalone engine host has no business holding the
 database credentials. The leading underscore keeps Vercel from serving this file as a
 function of its own; index.py routes /api/track here.
 
-Nothing here may ever break the page. Without MONGODB_URI the endpoint accepts the event
-and stores nothing; a database error is logged and swallowed. The caller gets 204 either way.
+Nothing here may ever break the page. Without MYSQL_URL the endpoint accepts the event and
+stores nothing; a database error is logged and swallowed. The caller gets 204 either way.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
 import re
+import ssl
+import threading
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Mapping, Optional, Union
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Body, FastAPI, Request, Response
@@ -52,7 +54,7 @@ EASTERN = ZoneInfo("America/New_York")
 SPECIES_SLUGS = frozenset(s.slug for s in SPECIES)
 
 #: What was typed is kept as typed, but never more than this: a sequence pasted into the
-#: search box by mistake must not become a kilobase document.
+#: search box by mistake must not become a kilobase row.
 QUERY_MAX = 200
 GENE_MAX = 64
 ERROR_MAX = 64
@@ -129,74 +131,176 @@ def place_of(headers: Mapping[str, str]) -> dict:
     return place
 
 
-def search_doc(ev: Search, now: datetime) -> dict:
-    """The document a search is stored as. Absent fields are left out, not stored as null."""
-    doc: dict = {
-        "visitor": ev.visitor, "day": eastern_day(now), "at": now,
-        "kind": ev.kind, "query": ev.query, "ok": ev.ok,
-    }
-    if ev.species:
-        doc["species"] = ev.species
+def utc(now: datetime) -> datetime:
+    """A timezone-aware instant as the UTC wall-clock value a DATETIME column holds."""
+    return now.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+SEARCH_COLUMNS = ("visitor", "day", "at", "kind", "query", "ok",
+                  "species", "gene", "error", "message", "engine")
+
+
+def search_row(ev: Search, now: datetime) -> dict:
+    """The row a search is stored as, by column. What does not apply is NULL."""
+    row: dict = dict.fromkeys(SEARCH_COLUMNS)
+    row.update(visitor=ev.visitor, day=eastern_day(now), at=utc(now),
+               kind=ev.kind, query=ev.query, ok=ev.ok, species=ev.species or None)
     if ev.ok:
-        if ev.gene:
-            doc["gene"] = ev.gene
+        row["gene"] = ev.gene or None
     else:
         # What re-running a failure needs beyond query + species.
-        doc["error"] = ev.error or "ERROR"
-        if ev.message:
-            doc["message"] = ev.message
-        if ev.engine:
-            doc["engine"] = ev.engine
-    return doc
+        row.update(error=ev.error or "ERROR", message=ev.message or None, engine=ev.engine or None)
+    return row
 
 
-# One client per warm function instance, opened on the first event.
-_client = None
-_indexed = False
+# The usage dashboard (the transprimerDB repo) reads these two tables; a change here is a
+# change there. Text compares byte for byte (utf8mb4_bin): "Gapdh" and "GAPDH" are two genes.
+SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS visits (
+        visitor   VARCHAR(64)  NOT NULL,
+        day       DATE         NOT NULL,
+        first_at  DATETIME(3)  NOT NULL,
+        country   CHAR(2)      NULL,
+        region    VARCHAR(3)   NULL,
+        city      VARCHAR(80)  NULL,
+        PRIMARY KEY (visitor, day),
+        KEY visits_day (day)
+    ) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS searches (
+        id        BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        visitor   VARCHAR(64)  NOT NULL,
+        day       DATE         NOT NULL,
+        at        DATETIME(3)  NOT NULL,
+        kind      VARCHAR(16)  NOT NULL,
+        query     VARCHAR(200) NOT NULL,
+        ok        BOOLEAN      NOT NULL,
+        species   VARCHAR(32)  NULL,
+        gene      VARCHAR(64)  NULL,
+        error     VARCHAR(64)  NULL,
+        message   VARCHAR(500) NULL,
+        engine    VARCHAR(16)  NULL,
+        PRIMARY KEY (id),
+        KEY searches_day (day)
+    ) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin
+    """,
+)
+
+# The primary key (visitor, day) is what keeps a visit "once per visitor per day" when two
+# tabs open at the same moment: the second insert becomes the update below, which changes a
+# row only while it has no place. So the place is set once, by the day's first load that has
+# one — usually the first load, and then a later load from somewhere else changes nothing.
+# `country` is assigned last: MySQL applies these left to right, and each IF must still see
+# the country the row had before this statement.
+INSERT_VISIT = """
+    INSERT INTO visits (visitor, day, first_at, country, region, city)
+    VALUES (%s, %s, %s, %s, %s, %s)
+    ON DUPLICATE KEY UPDATE
+        region  = IF(country IS NULL, %s, region),
+        city    = IF(country IS NULL, %s, city),
+        country = IF(country IS NULL, %s, country)
+"""
+
+INSERT_SEARCH = (f"INSERT INTO searches ({', '.join(SEARCH_COLUMNS)}) "
+                 f"VALUES ({', '.join(['%s'] * len(SEARCH_COLUMNS))})")
+
+_LOCAL = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
-def _db():
-    """The database, or None when tracking is not configured for this deployment."""
-    global _client, _indexed
-    uri = os.environ.get("MONGODB_URI", "").strip()
-    if not uri:
+def _tls(host: str) -> Optional[ssl.SSLContext]:
+    """How the connection is encrypted, from MYSQL_SSL (and MYSQL_SSL_CA).
+
+    off     no TLS. The default for a database on this machine.
+    on      encrypted, the server's certificate not checked. The default everywhere else:
+            most MySQL services sign their certificate with a CA of their own.
+    verify  encrypted, and the certificate must be valid for the host: against MYSQL_SSL_CA
+            (the CA certificate, as PEM text) when that is set, else the system's CAs.
+            Setting MYSQL_SSL_CA alone means this.
+    """
+    ca = os.environ.get("MYSQL_SSL_CA", "").strip().replace("\\n", "\n")
+    mode = os.environ.get("MYSQL_SSL", "").strip().lower()
+    mode = mode or ("verify" if ca else "off" if host in _LOCAL else "on")
+    if mode == "off":
         return None
-    if _client is None:
-        from pymongo import MongoClient   # imported late: unconfigured deployments never need it
-        _client = MongoClient(uri, serverSelectionTimeoutMS=3000, connectTimeoutMS=3000)
-    db = _client[os.environ.get("MONGODB_DB", "").strip() or "transprimer"]
-    if not _indexed:
+    if mode == "verify":
+        return ssl.create_default_context(cadata=ca or None)
+    if mode != "on":
+        raise ValueError(f"MYSQL_SSL must be off, on or verify, not {mode!r}")
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def settings() -> Optional[dict]:
+    """Where the database is, from MYSQL_URL; None when tracking is not configured.
+
+    MYSQL_URL is mysql://user:password@host:3306/database. A character in the user name or
+    password that a URL reserves (@ : / ? #) is percent-encoded.
+    """
+    url = os.environ.get("MYSQL_URL", "").strip()
+    if not url:
+        return None
+    u = urlsplit(url)
+    database = unquote(u.path.lstrip("/"))
+    if u.scheme != "mysql" or not u.hostname or not database:
+        raise ValueError("MYSQL_URL must look like mysql://user:password@host:3306/database")
+    return {
+        "host": u.hostname, "port": u.port or 3306,
+        "user": unquote(u.username or ""), "password": unquote(u.password or ""),
+        "database": database, "ssl": _tls(u.hostname),
+    }
+
+
+# One connection per warm function instance, opened on the first event. A connection serves
+# one statement at a time and requests are handled on several threads, hence the lock.
+_conn = None
+_ready = False
+_lock = threading.Lock()
+
+
+def _connection():
+    """The open connection, or None when tracking is not configured for this deployment."""
+    global _conn, _ready
+    where = settings()
+    if where is None:
+        return None
+    if _conn is not None:
         try:
-            # Idempotent. The unique index is what keeps a visit "once per visitor per day"
-            # when two tabs open at the same moment.
-            db.visits.create_index([("visitor", 1), ("day", 1)], unique=True)
-            db.searches.create_index([("day", 1)])
-            # Failures only — a small index for the one question asked of them.
-            db.searches.create_index([("ok", 1), ("day", 1)], name="failed_by_day",
-                                     partialFilterExpression={"ok": False})
-            _indexed = True
-        except Exception:   # noqa: BLE001 — an index is an optimization; the write still goes ahead
-            log.exception("usage indexes not ensured; will retry")
-    return db
+            _conn.ping()
+        except Exception:   # noqa: BLE001 — dropped while the instance sat idle: open another
+            _conn = None
+    if _conn is None:
+        import pymysql   # imported late: unconfigured deployments never need it
+        _conn = pymysql.connect(**where, charset="utf8mb4", autocommit=True,
+                                connect_timeout=3, read_timeout=5, write_timeout=5)
+    if not _ready:
+        try:
+            with _conn.cursor() as cur:
+                for table in SCHEMA:
+                    cur.execute(table)
+            _ready = True
+        except Exception:   # noqa: BLE001 — a user without CREATE can still write to tables that exist
+            log.exception("usage tables not ensured; will retry")
+    return _conn
 
 
 def record(ev: Union[Visit, Search], now: datetime, place: Optional[dict] = None) -> None:
-    db = _db()
-    if db is None:
-        return
-    if isinstance(ev, Visit):
-        day = eastern_day(now)
-        key = {"visitor": ev.visitor, "day": day}
-        res = db.visits.update_one(key, {"$setOnInsert": {"first_at": now, **(place or {})}},
-                                   upsert=True)
-        # The place is set once, by the day's first load that has one: usually the first
-        # load, and then a later load from somewhere else changes nothing. A document that
-        # was stored without a place (Vercel had none for that request, or it predates
-        # places) takes this load's.
-        if place and res.upserted_id is None:
-            db.visits.update_one({**key, "country": {"$exists": False}}, {"$set": place})
-    else:
-        db.searches.insert_one(search_doc(ev, now))
+    with _lock:
+        conn = _connection()
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            if isinstance(ev, Visit):
+                place = place or {}
+                country, region, city = place.get("country"), place.get("region"), place.get("city")
+                cur.execute(INSERT_VISIT, (ev.visitor, eastern_day(now), utc(now),
+                                           country, region, city, region, city, country))
+            else:
+                row = search_row(ev, now)
+                cur.execute(INSERT_SEARCH, tuple(row[c] for c in SEARCH_COLUMNS))
 
 
 app = FastAPI(title="TransPrimer usage tracking", docs_url=None, redoc_url=None, openapi_url=None)

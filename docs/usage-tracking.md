@@ -10,24 +10,44 @@ Set these on the Vercel project (web), then redeploy:
 
 | Variable | Value |
 |---|---|
-| `MONGODB_URI` | the MongoDB connection string |
-| `MONGODB_DB` | optional database name; defaults to `transprimer` |
+| `MYSQL_URL` | the MySQL database: `mysql://user:password@host:3306/database` |
+| `MYSQL_SSL` | optional: `off`, `on` or `verify` (below) |
+| `MYSQL_SSL_CA` | optional: the server's CA certificate as PEM text; setting it means `verify` |
 
-Without `MONGODB_URI` the endpoint accepts events and stores nothing. Local dev servers
+A character in the user name or password that a URL reserves (`@ : / ? #`) is
+percent-encoded: `p@ss` is written `p%40ss`.
+
+`MYSQL_SSL` says how the connection is encrypted:
+
+| Value | Meaning |
+|---|---|
+| `on` | Encrypted; the server's certificate is not checked. The default for any host other than this machine. |
+| `verify` | Encrypted, and the certificate must be valid for the host: against `MYSQL_SSL_CA` when set, otherwise against the system's certificate authorities. |
+| `off` | Not encrypted. The default for `localhost`. |
+
+The server must accept connections from the internet: Vercel's functions have no fixed
+address. The database user needs `INSERT` and `UPDATE` on the two tables. With `CREATE` as
+well, the first event creates them; without it, create them once by hand from the
+statements in `SCHEMA` in [`web/api/_track.py`](../web/api/_track.py).
+
+Without `MYSQL_URL` the endpoint accepts events and stores nothing. Local dev servers
 never send events; only production builds do. Automated browsers and crawlers are skipped.
+
+The usage dashboard (the `transprimerDB` repository) reads the same two tables with the
+same three variables.
 
 ## What is stored
 
 A visitor is a random id kept in the browser's `localStorage` (`tmj.visitor`). It marks a
 browser, not a person. `day` is the date in Eastern time (`America/New_York`); `at` and
-`first_at` are UTC.
+`first_at` are UTC, in `DATETIME` columns. A value that does not apply is `NULL`. Text
+compares byte for byte (`utf8mb4_bin`), so `Gapdh` and `GAPDH` are two genes.
 
-**`visits`**: one document per visitor per day.
+**`visits`**: one row per visitor per day. The primary key is `(visitor, day)`.
 
-```json
-{ "visitor": "cd2b89e9-…", "day": "2026-11-19", "first_at": "2026-11-19T16:06:16Z",
-  "country": "US", "region": "MD", "city": "Baltimore" }
-```
+| visitor | day | first_at | country | region | city |
+|---|---|---|---|---|---|
+| `cd2b89e9-…` | `2026-11-19` | `2026-11-19 16:06:16.000` | `US` | `MD` | `Baltimore` |
 
 - `country`, `region` and `city` are where the visitor was that day: an ISO country code,
   the region code within it (a US state, a province) and a city name. They come from the
@@ -37,27 +57,20 @@ browser, not a person. `day` is the date in Eastern time (`America/New_York`); `
   The IP address itself is not stored.
 - The place is an estimate. A VPN reports the VPN's city; a campus network usually reports
   the campus.
-- Any of the three can be absent: Vercel does not always know the city, and a visit recorded
+- Any of the three can be `NULL`: Vercel does not always know the city, and a visit recorded
   before places were stored (they have been since December 2026), or by a copy of the site
   not served by Vercel, has none.
 
-**`searches`**: one document per search the user started.
+**`searches`**: one row per search the user started. `id` numbers them in the order stored.
 
-```json
-{ "visitor": "cd2b89e9-…", "day": "2026-11-19", "at": "2026-11-19T16:06:24Z",
-  "kind": "accession", "query": "NM_002046.7", "species": "human", "gene": "GAPDH", "ok": true }
-```
-
-A failed search has no `gene`, and adds what is needed to re-run it:
-
-```json
-{ "visitor": "cd2b89e9-…", "day": "2026-11-19", "at": "2026-11-19T16:06:45Z",
-  "kind": "gene", "query": "Gapdh1x", "species": "fly", "ok": false,
-  "error": "NOT_FOUND", "message": "No fruit fly (Drosophila melanogaster) gene found for “Gapdh1x”.",
-  "engine": "same-origin" }
-```
+| visitor | day | at | kind | query | ok | species | gene | error | message | engine |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `cd2b89e9-…` | `2026-11-19` | `2026-11-19 16:06:24.000` | `accession` | `NM_002046.7` | 1 | `human` | `GAPDH` | | | |
+| `cd2b89e9-…` | `2026-11-19` | `2026-11-19 16:06:45.000` | `gene` | `Gapdh1x` | 0 | `fly` | | `NOT_FOUND` | `No fruit fly (Drosophila melanogaster) gene found for “Gapdh1x”.` | `same-origin` |
 
 - `query` is what the user submitted, cut at 200 characters.
+- A failed search (`ok` = 0) has no `gene`, and adds what is needed to re-run it: `error`,
+  the `message` the user saw, and `engine`.
 - `engine` is `configured` (the `VITE_API_URL` engine) or `same-origin` (the copy under `/api`).
 - A failed accession search has no `species`: it never resolved to one.
 
@@ -70,73 +83,72 @@ still typing (unless they resolve).
 
 ## Queries
 
-Run in the Atlas Data Explorer aggregation tab or `mongosh`.
+Run in any MySQL client.
 
 Visitors per day:
 
-```js
-db.visits.aggregate([{ $group: { _id: "$day", visitors: { $sum: 1 } } }, { $sort: { _id: -1 } }])
+```sql
+SELECT day, COUNT(*) AS visitors FROM visits GROUP BY day ORDER BY day DESC;
 ```
 
 Visitors on one day:
 
-```js
-db.visits.countDocuments({ day: "2026-11-19" })
+```sql
+SELECT COUNT(*) FROM visits WHERE day = '2026-11-19';
 ```
 
 Visitors by place (a visitor seen in two cities counts in both):
 
-```js
-db.visits.aggregate([
-  { $match: { country: { $type: "string" } } },
-  { $group: { _id: { visitor: "$visitor", country: "$country", region: "$region", city: "$city" } } },
-  { $group: { _id: { country: "$_id.country", region: "$_id.region", city: "$_id.city" }, visitors: { $sum: 1 } } },
-  { $sort: { visitors: -1 } },
-])
+```sql
+SELECT country, region, city, COUNT(DISTINCT visitor) AS visitors
+  FROM visits
+ WHERE country IS NOT NULL
+ GROUP BY country, region, city
+ ORDER BY visitors DESC;
 ```
 
 Returning visitors (seen on more than one day):
 
-```js
-db.visits.aggregate([
-  { $group: { _id: "$visitor", days: { $sum: 1 }, first: { $min: "$day" }, last: { $max: "$day" } } },
-  { $match: { days: { $gt: 1 } } },
-  { $sort: { days: -1 } },
-])
+```sql
+SELECT visitor, COUNT(*) AS days, MIN(day) AS first, MAX(day) AS last
+  FROM visits
+ GROUP BY visitor
+HAVING days > 1
+ ORDER BY days DESC;
 ```
 
 Top genes, with how many different visitors searched each:
 
-```js
-db.searches.aggregate([
-  { $match: { ok: true } },
-  { $group: { _id: { gene: "$gene", species: "$species" }, searches: { $sum: 1 }, visitors: { $addToSet: "$visitor" } } },
-  { $project: { searches: 1, visitors: { $size: "$visitors" } } },
-  { $sort: { visitors: -1, searches: -1 } },
-  { $limit: 50 },
-])
+```sql
+SELECT gene, species, COUNT(*) AS searches, COUNT(DISTINCT visitor) AS visitors
+  FROM searches
+ WHERE ok = 1
+ GROUP BY gene, species
+ ORDER BY visitors DESC, searches DESC
+ LIMIT 50;
 ```
 
 Searches by species:
 
-```js
-db.searches.aggregate([{ $group: { _id: "$species", searches: { $sum: 1 } } }, { $sort: { searches: -1 } }])
+```sql
+SELECT species, COUNT(*) AS searches FROM searches GROUP BY species ORDER BY searches DESC;
 ```
 
 Failed searches, most frequent first:
 
-```js
-db.searches.aggregate([
-  { $match: { ok: false } },
-  { $group: { _id: { query: "$query", species: "$species", error: "$error" }, times: { $sum: 1 }, last: { $max: "$at" }, engines: { $addToSet: "$engine" } } },
-  { $sort: { times: -1 } },
-])
+```sql
+SELECT query, species, error, COUNT(*) AS times, MAX(at) AS last,
+       GROUP_CONCAT(DISTINCT engine) AS engines
+  FROM searches
+ WHERE ok = 0
+ GROUP BY query, species, error
+ ORDER BY times DESC;
 ```
 
 Everything one visitor searched:
 
-```js
-db.searches.find({ visitor: "cd2b89e9-…" }).sort({ at: 1 })
+```sql
+SELECT * FROM searches WHERE visitor = 'cd2b89e9-…' ORDER BY at;
 ```
 
 ## Tests
@@ -145,3 +157,7 @@ db.searches.find({ visitor: "cd2b89e9-…" }).sort({ at: 1 })
 engine/.venv/bin/python -m pytest web/api/_tests   # endpoint
 cd web && npm test                                 # browser side (lib/track.test.ts)
 ```
+
+The endpoint tests use a stand-in for the database. To run them against a real MySQL as
+well, set `TRACK_TEST_MYSQL_URL` to a database whose name ends in `_test`; its two tables
+are dropped and recreated for every test.
