@@ -30,6 +30,12 @@ address. The database user needs `INSERT` and `UPDATE` on the two tables. With `
 well, the first event creates them; without it, create them once by hand from the
 statements in `SCHEMA` in [`web/api/_track.py`](../web/api/_track.py).
 
+The page posts events to its own `/api/track`. A deployment that serves the page and the
+API from different origins has no such route: it serves the tracker from the API (the
+Azure deployment adds it to the engine's Function App) and builds the page with
+`VITE_TRACK_URL` set to that address, the API's URL followed by `/track`. Places are
+recorded only on Vercel, which supplies them.
+
 Without `MYSQL_URL` the endpoint accepts events and stores nothing. Local dev servers
 never send events; only production builds do. Automated browsers and crawlers are skipped.
 

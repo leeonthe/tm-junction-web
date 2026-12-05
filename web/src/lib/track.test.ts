@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isUserSearch, QUERY_MAX, searchPayload, trackSearch, trackVisit, visitorId } from "./track";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ENDPOINT, isUserSearch, QUERY_MAX, searchPayload, trackSearch, trackVisit, visitorId } from "./track";
 
 const V = "3f0c2a52-8a51-4c7e-9d0b-6a1f4be2c001";
 
@@ -51,5 +51,23 @@ describe("outside a production browser", () => {
     const a = visitorId();
     expect(a).toMatch(/^[A-Za-z0-9-]{8,64}$/);
     expect(visitorId()).toBe(a);
+  });
+});
+
+describe("where events are posted", () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
+
+  it("the page's own /api function, unless the build names another tracker", () => {
+    expect(ENDPOINT).toBe("/api/track");
+  });
+  it("a build whose only backend is the engine on another origin posts to that engine", async () => {
+    vi.stubEnv("VITE_TRACK_URL", "https://engine.example.org/api/track");
+    vi.resetModules();
+    expect((await import("./track")).ENDPOINT).toBe("https://engine.example.org/api/track");
+  });
+  it("an empty setting means the default, not the page's own address", async () => {
+    vi.stubEnv("VITE_TRACK_URL", "");
+    vi.resetModules();
+    expect((await import("./track")).ENDPOINT).toBe("/api/track");
   });
 });

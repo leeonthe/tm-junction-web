@@ -15,7 +15,13 @@ import { apiBase } from "./apiBase";
 import type { SpeciesSlug } from "./species";
 
 const VISITOR_KEY = "tmj.visitor";
-const ENDPOINT = "/api/track";
+/**
+ * Where events are posted. The page's own /api function answers /api/track (web/api/index.py).
+ * A deployment whose only backend is the engine at VITE_API_URL, on another origin, has no
+ * such function: it serves the tracker from that engine and names it here at build time,
+ * as VITE_TRACK_URL (the engine's URL followed by /track).
+ */
+export const ENDPOINT = (import.meta.env.VITE_TRACK_URL as string | undefined) || "/api/track";
 /** The server cuts at the same length; cutting here keeps a mis-pasted sequence off the wire. */
 export const QUERY_MAX = 200;
 const MESSAGE_MAX = 500;
